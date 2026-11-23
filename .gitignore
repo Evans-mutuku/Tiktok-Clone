@@ -1,0 +1,13 @@
+# Applies to backend/ and tiktok_clone_live/ as well
+node_modules
+dist
+
+# Secrets - never commit
+.env
+.env.*
+!.env.example
+*serviceAccount*.json
+*service-account*.json
+
+*.log
+.DS_Store

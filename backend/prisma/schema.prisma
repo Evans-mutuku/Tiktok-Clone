@@ -1,0 +1,178 @@
+// Prisma schema: Postgres holds metadata only. Video files live in Firebase Storage.
+// Docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // pooled connection (runtime)
+  directUrl = env("DIRECT_URL") // direct connection (migrations)
+}
+
+enum NotificationType {
+  LIKE
+  COMMENT
+  FOLLOW
+  REPLY
+}
+
+model User {
+  id             String   @id @default(uuid()) @db.Uuid
+  firebaseUid    String   @unique @map("firebase_uid")
+  email          String?
+  username       String?  @unique // null until onboarding is finished
+  displayName    String?  @map("display_name")
+  bio            String?  @db.VarChar(160)
+  avatarUrl      String?  @map("avatar_url")
+  followerCount  Int      @default(0) @map("follower_count")
+  followingCount Int      @default(0) @map("following_count")
+  likeCount      Int      @default(0) @map("like_count")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  videos                Video[]
+  likes                 Like[]
+  comments              Comment[]
+  followers             Follow[]       @relation("FollowFollowing")
+  following             Follow[]       @relation("FollowFollower")
+  views                 View[]
+  notificationsReceived Notification[] @relation("NotificationRecipient")
+  notificationsSent     Notification[] @relation("NotificationActor")
+
+  @@map("users")
+}
+
+model Video {
+  id           String   @id @default(uuid()) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  videoUrl     String   @map("video_url")
+  storagePath  String   @map("storage_path")
+  thumbnailUrl String?  @map("thumbnail_url")
+  caption      String   @default("") @db.VarChar(2200)
+  durationSec  Int      @default(0) @map("duration_sec")
+  likeCount    Int      @default(0) @map("like_count")
+  commentCount Int      @default(0) @map("comment_count")
+  viewCount    Int      @default(0) @map("view_count")
+  shareCount   Int      @default(0) @map("share_count")
+  isPublic     Boolean  @default(true) @map("is_public")
+  createdAt    DateTime @default(now()) @map("created_at")
+  updatedAt    DateTime @updatedAt @map("updated_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  likes         Like[]
+  comments      Comment[]
+  hashtags      VideoHashtag[]
+  views         View[]
+  notifications Notification[]
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+  @@map("videos")
+}
+
+model Like {
+  userId    String   @map("user_id") @db.Uuid
+  videoId   String   @map("video_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@id([userId, videoId])
+  @@index([videoId])
+  @@map("likes")
+}
+
+model Comment {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  videoId   String   @map("video_id") @db.Uuid
+  parentId  String?  @map("parent_id") @db.Uuid
+  body      String   @db.VarChar(1000)
+  likeCount Int      @default(0) @map("like_count")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  video         Video          @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  parent        Comment?       @relation("CommentReplies", fields: [parentId], references: [id], onDelete: Cascade)
+  replies       Comment[]      @relation("CommentReplies")
+  notifications Notification[]
+
+  @@index([videoId, createdAt])
+  @@index([parentId])
+  @@map("comments")
+}
+
+model Follow {
+  followerId  String   @map("follower_id") @db.Uuid
+  followingId String   @map("following_id") @db.Uuid
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  follower  User @relation("FollowFollower", fields: [followerId], references: [id], onDelete: Cascade)
+  following User @relation("FollowFollowing", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@id([followerId, followingId])
+  @@index([followingId])
+  @@map("follows")
+}
+
+model Hashtag {
+  id         String   @id @default(uuid()) @db.Uuid
+  name       String   @unique // always stored lowercase, without '#'
+  videoCount Int      @default(0) @map("video_count")
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  videos VideoHashtag[]
+
+  @@map("hashtags")
+}
+
+model VideoHashtag {
+  videoId   String @map("video_id") @db.Uuid
+  hashtagId String @map("hashtag_id") @db.Uuid
+
+  video   Video   @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  hashtag Hashtag @relation(fields: [hashtagId], references: [id], onDelete: Cascade)
+
+  @@id([videoId, hashtagId])
+  @@index([hashtagId])
+  @@map("video_hashtags")
+}
+
+model View {
+  id         String   @id @default(uuid()) @db.Uuid
+  userId     String?  @map("user_id") @db.Uuid // null for guests
+  videoId    String   @map("video_id") @db.Uuid
+  watchedSec Int      @default(0) @map("watched_sec")
+  completed  Boolean  @default(false)
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  user  User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+  video Video @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@index([userId, videoId])
+  @@map("views")
+}
+
+model Notification {
+  id          String           @id @default(uuid()) @db.Uuid
+  recipientId String           @map("recipient_id") @db.Uuid
+  actorId     String           @map("actor_id") @db.Uuid
+  type        NotificationType
+  videoId     String?          @map("video_id") @db.Uuid
+  commentId   String?          @map("comment_id") @db.Uuid
+  read        Boolean          @default(false)
+  createdAt   DateTime         @default(now()) @map("created_at")
+
+  recipient User     @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor     User     @relation("NotificationActor", fields: [actorId], references: [id], onDelete: Cascade)
+  video     Video?   @relation(fields: [videoId], references: [id], onDelete: Cascade)
+  comment   Comment? @relation(fields: [commentId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, read, createdAt])
+  @@map("notifications")
+}

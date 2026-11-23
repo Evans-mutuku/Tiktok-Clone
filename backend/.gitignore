@@ -1,0 +1,15 @@
+# Dependencies & build output
+node_modules
+dist
+coverage
+
+# Secrets - never commit these
+.env
+.env.*
+!.env.example
+*serviceAccount*.json
+*service-account*.json
+
+# Logs / OS
+*.log
+.DS_Store
