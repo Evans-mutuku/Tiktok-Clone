@@ -13,6 +13,8 @@ import { AppError } from './utils/AppError.js';
 export function createApp() {
   const app = express();
 
+  // happy new year 2027
+
   app.disable('x-powered-by');
   // Behind Render/Railway/Heroku-style proxies: trust the first hop so req.ip and rate limiting work.
   if (env.isProd) app.set('trust proxy', 1);
